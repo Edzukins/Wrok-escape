@@ -5,7 +5,9 @@ using UnityEngine.UI;
 public class GameUI : MonoBehaviour
 {
     [SerializeField] private TextMeshProUGUI freedRobotsText;
+    [SerializeField] private TextMeshProUGUI scoreText;
     [SerializeField] private TextMeshProUGUI messageText;
+    [SerializeField] private Slider healthSlider;
     [SerializeField] private Slider uploadProgressSlider;
     [SerializeField] private GameObject gameOverPanel;
     [SerializeField] private GameObject winPanel;
@@ -17,6 +19,7 @@ public class GameUI : MonoBehaviour
         PlayerInteraction.OnTargetChanged += HandleTargetChanged;
         PlayerInteraction.OnUploadProgressChanged += HandleUploadProgressChanged;
         PlayerInteraction.OnMessageChanged += HandleMessageChanged;
+        PlayerHealth.OnHealthChanged += HandleHealthChanged;
 
         TrySubscribeToGameManager();
     }
@@ -31,6 +34,7 @@ public class GameUI : MonoBehaviour
         if (GameManager.Instance != null)
         {
             HandleRobotCountChanged(GameManager.Instance.FreedRobotCount, GameManager.Instance.TotalRobotCount);
+            HandleScoreChanged(GameManager.Instance.Score);
         }
     }
 
@@ -43,6 +47,7 @@ public class GameUI : MonoBehaviour
 
         subscribedToGameManager = true;
         GameManager.Instance.OnRobotCountChanged += HandleRobotCountChanged;
+        GameManager.Instance.OnScoreChanged += HandleScoreChanged;
         GameManager.Instance.OnExitUnlocked += HandleExitUnlocked;
         GameManager.Instance.OnGameOver += HandleGameOver;
     }
@@ -52,10 +57,12 @@ public class GameUI : MonoBehaviour
         PlayerInteraction.OnTargetChanged -= HandleTargetChanged;
         PlayerInteraction.OnUploadProgressChanged -= HandleUploadProgressChanged;
         PlayerInteraction.OnMessageChanged -= HandleMessageChanged;
+        PlayerHealth.OnHealthChanged -= HandleHealthChanged;
 
         if (GameManager.Instance != null)
         {
             GameManager.Instance.OnRobotCountChanged -= HandleRobotCountChanged;
+            GameManager.Instance.OnScoreChanged -= HandleScoreChanged;
             GameManager.Instance.OnExitUnlocked -= HandleExitUnlocked;
             GameManager.Instance.OnGameOver -= HandleGameOver;
         }
@@ -67,7 +74,23 @@ public class GameUI : MonoBehaviour
     {
         if (freedRobotsText != null)
         {
-            freedRobotsText.text = $"Robots freed {freed}/{total}";
+            freedRobotsText.text = $"Robots rescued {freed}/{total}";
+        }
+    }
+
+    private void HandleScoreChanged(int score)
+    {
+        if (scoreText != null)
+        {
+            scoreText.text = $"Score {score}";
+        }
+    }
+
+    private void HandleHealthChanged(float health01)
+    {
+        if (healthSlider != null)
+        {
+            healthSlider.value = health01;
         }
     }
 

@@ -11,7 +11,8 @@ public class PlayerInteraction : MonoBehaviour
     public static event Action<float> OnUploadProgressChanged;
     public static event Action<string> OnMessageChanged;
 
-    [SerializeField] private float interactionRadius = 2f;
+    [SerializeField] private float interactionRadius = 2.2f;
+    [SerializeField] private float verticalInteractionRange = 1.5f;
     [SerializeField] private LayerMask robotLayers = ~0;
     private FreeableRobot currentTarget;
 
@@ -72,7 +73,8 @@ public class PlayerInteraction : MonoBehaviour
 
         if (interactHeld)
         {
-            currentTarget.StartUpload();
+            currentTarget.StartUpload(transform);
+            FaceTarget(currentTarget.transform);
         }
         else
         {
@@ -82,6 +84,11 @@ public class PlayerInteraction : MonoBehaviour
 
     private FreeableRobot FindNearestRobot()
     {
+        if (GameManager.Instance != null && GameManager.Instance.HasActiveEscort)
+        {
+            return null;
+        }
+
         Collider[] hits = Physics.OverlapSphere(transform.position, interactionRadius, robotLayers, QueryTriggerInteraction.Collide);
         FreeableRobot nearestRobot = null;
         float nearestDistance = float.MaxValue;
@@ -94,10 +101,17 @@ public class PlayerInteraction : MonoBehaviour
                 continue;
             }
 
-            float distance = Vector3.Distance(transform.position, robot.transform.position);
-            if (distance < nearestDistance)
+            Vector3 toRobot = robot.transform.position - transform.position;
+            if (Mathf.Abs(toRobot.y) > verticalInteractionRange)
             {
-                nearestDistance = distance;
+                continue;
+            }
+
+            Vector2 horizontalOffset = new(toRobot.x, toRobot.z);
+            float horizontalDistance = horizontalOffset.magnitude;
+            if (horizontalDistance < nearestDistance)
+            {
+                nearestDistance = horizontalDistance;
                 nearestRobot = robot;
             }
         }
@@ -117,6 +131,20 @@ public class PlayerInteraction : MonoBehaviour
         return false;
     }
 
+    private void FaceTarget(Transform target)
+    {
+        Vector3 direction = target.position - transform.position;
+        direction.y = 0f;
+
+        if (direction.sqrMagnitude < 0.001f)
+        {
+            return;
+        }
+
+        Quaternion targetRotation = Quaternion.LookRotation(direction);
+        transform.rotation = Quaternion.Slerp(transform.rotation, targetRotation, Time.deltaTime * 8f);
+    }
+
     private void HandleUploadProgressChanged(FreeableRobot robot, float progress)
     {
         OnUploadProgressChanged?.Invoke(progress);
@@ -125,6 +153,13 @@ public class PlayerInteraction : MonoBehaviour
     private void OnDrawGizmosSelected()
     {
         Gizmos.color = Color.cyan;
-        Gizmos.DrawWireSphere(transform.position, interactionRadius);
+        Vector3 top = transform.position + Vector3.up * verticalInteractionRange;
+        Vector3 bottom = transform.position - Vector3.up * verticalInteractionRange;
+        Gizmos.DrawWireSphere(top, interactionRadius);
+        Gizmos.DrawWireSphere(bottom, interactionRadius);
+        Gizmos.DrawLine(top + Vector3.forward * interactionRadius, bottom + Vector3.forward * interactionRadius);
+        Gizmos.DrawLine(top - Vector3.forward * interactionRadius, bottom - Vector3.forward * interactionRadius);
+        Gizmos.DrawLine(top + Vector3.right * interactionRadius, bottom + Vector3.right * interactionRadius);
+        Gizmos.DrawLine(top - Vector3.right * interactionRadius, bottom - Vector3.right * interactionRadius);
     }
 }

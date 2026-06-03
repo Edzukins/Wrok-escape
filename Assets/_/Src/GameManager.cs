@@ -9,6 +9,7 @@ public class GameManager : MonoBehaviour
     public static GameManager Instance { get; private set; }
 
     public event Action<int, int> OnRobotCountChanged;
+    public event Action<int> OnScoreChanged;
     public event Action<bool> OnGameOver;
     public event Action OnExitUnlocked;
 
@@ -17,11 +18,15 @@ public class GameManager : MonoBehaviour
     [SerializeField] private bool restartAfterGameOver = false;
 
     private readonly List<FreeableRobot> robots = new();
+    private FreeableRobot activeEscortRobot;
     private int freedRobotCount;
+    private int score;
     private bool gameOver;
 
     public int FreedRobotCount => freedRobotCount;
     public int TotalRobotCount => robots.Count;
+    public int Score => score;
+    public bool HasActiveEscort => activeEscortRobot != null;
     public bool ExitUnlocked { get; private set; }
     public bool IsGameOver => gameOver;
 
@@ -39,14 +44,33 @@ public class GameManager : MonoBehaviour
     private void Start()
     {
         robots.Clear();
-        robots.AddRange(FindObjectsByType<FreeableRobot>(FindObjectsSortMode.None));
 
-        foreach (FreeableRobot robot in robots)
+        foreach (FreeableRobot robot in FindObjectsByType<FreeableRobot>(FindObjectsSortMode.None))
         {
-            robot.OnFreed += HandleRobotFreed;
+            RegisterRobot(robot);
         }
 
         OnRobotCountChanged?.Invoke(freedRobotCount, robots.Count);
+        OnScoreChanged?.Invoke(score);
+    }
+
+    public bool TryStartEscort(FreeableRobot robot)
+    {
+        if (robot == null || activeEscortRobot != null)
+        {
+            return false;
+        }
+
+        activeEscortRobot = robot;
+        return true;
+    }
+
+    public void FinishEscort(FreeableRobot robot)
+    {
+        if (activeEscortRobot == robot)
+        {
+            activeEscortRobot = null;
+        }
     }
 
     private void OnDestroy()
@@ -73,12 +97,37 @@ public class GameManager : MonoBehaviour
         }
 
         freedRobotCount++;
+        score += robot.PointsForRescue;
         OnRobotCountChanged?.Invoke(freedRobotCount, robots.Count);
+        OnScoreChanged?.Invoke(score);
 
         if (freedRobotCount >= robots.Count)
         {
             UnlockExit();
         }
+    }
+
+    public void RegisterRobot(FreeableRobot robot)
+    {
+        if (robot == null || robots.Contains(robot))
+        {
+            return;
+        }
+
+        robots.Add(robot);
+        robot.OnFreed += HandleRobotFreed;
+        OnRobotCountChanged?.Invoke(freedRobotCount, robots.Count);
+    }
+
+    public void UnregisterRobot(FreeableRobot robot)
+    {
+        if (robot == null || !robots.Remove(robot))
+        {
+            return;
+        }
+
+        robot.OnFreed -= HandleRobotFreed;
+        OnRobotCountChanged?.Invoke(freedRobotCount, robots.Count);
     }
 
     private void UnlockExit()

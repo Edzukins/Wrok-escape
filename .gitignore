@@ -73,4 +73,14 @@ crashlytics-build.properties
 # Temporary auto-generated Android Assets
 /[Aa]ssets/[Ss]treamingAssets/aa.meta
 /[Aa]ssets/[Ss]treamingAssets/aa/*
+
+# Large imported asset archives
+*.zip
+*.zip.meta
+*.rar
+*.rar.meta
+*.7z
+*.7z.meta
+
+#other
 .idea

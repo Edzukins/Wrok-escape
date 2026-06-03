@@ -198,8 +198,6 @@ public class EnemyAI : MonoBehaviour
             animator.SetTrigger(attackTrigger);
         }
 
-        PlayAttackSound();
-
         yield return new WaitForSeconds(attackHitDelay);
 
         if (player != null && CanAttackPlayerNow())
@@ -238,16 +236,6 @@ public class EnemyAI : MonoBehaviour
 
         Quaternion targetRotation = Quaternion.LookRotation(direction) * Quaternion.Euler(0f, attackFacingOffsetDegrees, 0f);
         transform.rotation = Quaternion.Slerp(transform.rotation, targetRotation, Time.deltaTime * 10f);
-    }
-
-    private void PlayAttackSound()
-    {
-        if (attackSound == null || audioSource == null)
-        {
-            return;
-        }
-
-        audioSource.PlayOneShot(attackSound, attackSoundVolume);
     }
 
     private bool CanAttackPlayerNow()

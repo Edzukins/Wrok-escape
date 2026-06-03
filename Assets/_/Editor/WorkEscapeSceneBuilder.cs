@@ -1,8 +1,10 @@
 using TMPro;
 using UnityEditor;
+using UnityEditor.Animations;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.EventSystems;
+using UnityEngine.AI;
 #if ENABLE_INPUT_SYSTEM
 using UnityEngine.InputSystem.UI;
 #endif
@@ -11,6 +13,12 @@ using UnityEngine.UI;
 
 public static class WorkEscapeSceneBuilder
 {
+    private const string EnemyModelPath = "Assets/_/Enemy/Mixamo/Standing Idle.fbx";
+    private const string EnemyAnimatorPath = "Assets/_/Enemy/Enemy.controller";
+    private const string EnemyIdlePath = "Assets/_/Enemy/Mixamo/Standing Idle.fbx";
+    private const string EnemyWalkPath = "Assets/_/Enemy/Mixamo/Standard Walk.fbx";
+    private const string EnemyAttackPath = "Assets/_/Enemy/Mixamo/Boxing.fbx";
+
     [MenuItem("Work Escape/UI/Add Or Refresh Gameplay HUD")]
     public static void AddOrRefreshGameplayHud()
     {
@@ -66,6 +74,141 @@ public static class WorkEscapeSceneBuilder
         MarkSceneDirty();
     }
 
+    [MenuItem("Work Escape/Enemy/Create Enemy From Mixamo Model")]
+    public static void CreateEnemyFromMixamoModel()
+    {
+        GameObject enemyModel = AssetDatabase.LoadAssetAtPath<GameObject>(EnemyModelPath);
+        if (enemyModel == null)
+        {
+            EditorUtility.DisplayDialog("Work Escape", $"Could not find enemy model at {EnemyModelPath}.", "OK");
+            return;
+        }
+
+        GameObject enemy = (GameObject)PrefabUtility.InstantiatePrefab(enemyModel);
+        enemy.name = "Enemy";
+        enemy.transform.position = GetSceneViewPosition(Vector3.zero);
+
+        NavMeshAgent agent = enemy.GetComponent<NavMeshAgent>();
+        if (agent == null)
+        {
+            agent = enemy.AddComponent<NavMeshAgent>();
+        }
+
+        agent.speed = 2.4f;
+        agent.angularSpeed = 360f;
+        agent.acceleration = 14f;
+        agent.radius = 0.3f;
+        agent.height = 1.8f;
+
+        CapsuleCollider collider = enemy.GetComponent<CapsuleCollider>();
+        if (collider == null)
+        {
+            collider = enemy.AddComponent<CapsuleCollider>();
+        }
+
+        collider.radius = 0.4f;
+        collider.height = 1.8f;
+        collider.center = new Vector3(0f, 0.9f, 0f);
+
+        if (enemy.GetComponent<EnemyAI>() == null)
+        {
+            enemy.AddComponent<EnemyAI>();
+        }
+
+        if (enemy.GetComponent<AudioSource>() == null)
+        {
+            AudioSource audioSource = enemy.AddComponent<AudioSource>();
+            audioSource.playOnAwake = false;
+            audioSource.spatialBlend = 0.75f;
+        }
+
+        AnimatorController controller = AssetDatabase.LoadAssetAtPath<AnimatorController>(EnemyAnimatorPath);
+        if (controller != null)
+        {
+            Animator animator = enemy.GetComponentInChildren<Animator>();
+            if (animator != null)
+            {
+                animator.runtimeAnimatorController = controller;
+                animator.applyRootMotion = false;
+                animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
+                EditorUtility.SetDirty(animator);
+            }
+        }
+
+        MarkSceneDirty();
+
+        EditorUtility.DisplayDialog(
+            "Work Escape",
+            "Enemy was created with NavMeshAgent, EnemyAI, AudioSource, and Animator Controller if available.",
+            "OK");
+    }
+
+    [MenuItem("Work Escape/Enemy/Create Or Refresh Enemy Animator")]
+    public static void CreateOrRefreshEnemyAnimator()
+    {
+        AnimationClip idleClip = LoadAnimationClip(EnemyIdlePath, "StandingIdle");
+        AnimationClip walkClip = LoadAnimationClip(EnemyWalkPath, "StandardWalk");
+        AnimationClip attackClip = LoadAnimationClip(EnemyAttackPath, "Boxing");
+
+        if (idleClip == null || walkClip == null || attackClip == null)
+        {
+            EditorUtility.DisplayDialog(
+                "Work Escape",
+                "Could not find one or more clips. Expected StandingIdle, StandardWalk, and Boxing.",
+                "OK");
+            return;
+        }
+
+        AssetDatabase.DeleteAsset(EnemyAnimatorPath);
+        AnimatorController controller = AnimatorController.CreateAnimatorControllerAtPath(EnemyAnimatorPath);
+        controller.AddParameter("Speed", AnimatorControllerParameterType.Float);
+        controller.AddParameter("Attack", AnimatorControllerParameterType.Trigger);
+
+        AnimatorStateMachine stateMachine = controller.layers[0].stateMachine;
+        AnimatorState idleState = stateMachine.AddState("Idle");
+        AnimatorState walkState = stateMachine.AddState("Walk");
+        AnimatorState attackState = stateMachine.AddState("Attack");
+
+        idleState.motion = idleClip;
+        walkState.motion = walkClip;
+        attackState.motion = attackClip;
+        stateMachine.defaultState = idleState;
+
+        AnimatorStateTransition idleToWalk = idleState.AddTransition(walkState);
+        idleToWalk.hasExitTime = false;
+        idleToWalk.duration = 0.15f;
+        idleToWalk.AddCondition(AnimatorConditionMode.Greater, 0.1f, "Speed");
+
+        AnimatorStateTransition walkToIdle = walkState.AddTransition(idleState);
+        walkToIdle.hasExitTime = false;
+        walkToIdle.duration = 0.15f;
+        walkToIdle.AddCondition(AnimatorConditionMode.Less, 0.1f, "Speed");
+
+        AnimatorStateTransition idleToAttack = idleState.AddTransition(attackState);
+        idleToAttack.hasExitTime = false;
+        idleToAttack.duration = 0.05f;
+        idleToAttack.AddCondition(AnimatorConditionMode.If, 0f, "Attack");
+
+        AnimatorStateTransition walkToAttack = walkState.AddTransition(attackState);
+        walkToAttack.hasExitTime = false;
+        walkToAttack.duration = 0.05f;
+        walkToAttack.AddCondition(AnimatorConditionMode.If, 0f, "Attack");
+
+        AnimatorStateTransition attackToIdle = attackState.AddTransition(idleState);
+        attackToIdle.hasExitTime = true;
+        attackToIdle.exitTime = 0.9f;
+        attackToIdle.duration = 0.1f;
+
+        AssignEnemyAnimatorController(controller);
+        AssetDatabase.SaveAssets();
+        MarkSceneDirty();
+
+        EditorUtility.DisplayDialog(
+            "Work Escape",
+            "Enemy Animator Controller was created and assigned to Enemy if present.",
+            "OK");
+    }
+
     private static void CreateGameplayHudCanvas()
     {
         GameObject canvasObject = new("GameplayHUD");
@@ -86,6 +229,40 @@ public static class WorkEscapeSceneBuilder
         Slider healthSlider = CreateSlider(canvasObject.transform, "HealthSlider", new Vector2(130f, -112f), new Vector2(260f, 22f));
         BuildSliderVisuals(healthSlider, new Color(0.1f, 0.9f, 0.25f, 1f));
         healthSlider.value = 1f;
+
+        Image damageFlashImage = CreateDamageFlash(canvasObject.transform);
+        DamageFlashUI damageFlashUI = canvasObject.AddComponent<DamageFlashUI>();
+        SerializedObject serializedFlash = new(damageFlashUI);
+        serializedFlash.FindProperty("flashImage").objectReferenceValue = damageFlashImage;
+        serializedFlash.ApplyModifiedProperties();
+
+        GameObject alertRoot = new("EnemyAlert");
+        alertRoot.transform.SetParent(canvasObject.transform, false);
+        RectTransform alertRect = alertRoot.AddComponent<RectTransform>();
+        alertRect.anchorMin = new Vector2(1f, 1f);
+        alertRect.anchorMax = new Vector2(1f, 1f);
+        alertRect.pivot = new Vector2(1f, 1f);
+        alertRect.anchoredPosition = new Vector2(-24f, -24f);
+        alertRect.sizeDelta = new Vector2(320f, 52f);
+
+        Image alertBackground = alertRoot.AddComponent<Image>();
+        alertBackground.color = new Color(0.55f, 0f, 0f, 0.7f);
+
+        TextMeshProUGUI alertText = CreateText(alertRoot.transform, "EnemyAlertText", "ENEMY ALERT", Vector2.zero, 28f);
+        alertText.alignment = TextAlignmentOptions.Center;
+        RectTransform alertTextRect = alertText.GetComponent<RectTransform>();
+        alertTextRect.anchorMin = Vector2.zero;
+        alertTextRect.anchorMax = Vector2.one;
+        alertTextRect.pivot = new Vector2(0.5f, 0.5f);
+        alertTextRect.anchoredPosition = Vector2.zero;
+        alertTextRect.sizeDelta = Vector2.zero;
+
+        EnemyAlertUI enemyAlertUI = canvasObject.AddComponent<EnemyAlertUI>();
+        SerializedObject serializedAlert = new(enemyAlertUI);
+        serializedAlert.FindProperty("alertRoot").objectReferenceValue = alertRoot;
+        serializedAlert.FindProperty("alertText").objectReferenceValue = alertText;
+        serializedAlert.ApplyModifiedProperties();
+        alertRoot.SetActive(false);
 
         SerializedObject serializedUI = new(gameUI);
         serializedUI.FindProperty("freedRobotsText").objectReferenceValue = robotsText;
@@ -212,6 +389,23 @@ public static class WorkEscapeSceneBuilder
         serializedSlider.ApplyModifiedProperties();
     }
 
+    private static Image CreateDamageFlash(Transform parent)
+    {
+        GameObject flashObject = new("DamageFlash");
+        flashObject.transform.SetParent(parent, false);
+        Image image = flashObject.AddComponent<Image>();
+        image.color = new Color(1f, 0f, 0f, 0f);
+        image.raycastTarget = false;
+
+        RectTransform rect = flashObject.GetComponent<RectTransform>();
+        rect.anchorMin = Vector2.zero;
+        rect.anchorMax = Vector2.one;
+        rect.offsetMin = Vector2.zero;
+        rect.offsetMax = Vector2.zero;
+
+        return image;
+    }
+
     private static void StretchToParent(RectTransform rect)
     {
         rect.anchorMin = Vector2.zero;
@@ -274,5 +468,46 @@ public static class WorkEscapeSceneBuilder
     private static void MarkSceneDirty()
     {
         EditorSceneManager.MarkSceneDirty(SceneManager.GetActiveScene());
+    }
+
+    private static AnimationClip LoadAnimationClip(string assetPath, string clipName)
+    {
+        Object[] assets = AssetDatabase.LoadAllAssetsAtPath(assetPath);
+        foreach (Object asset in assets)
+        {
+            if (asset is AnimationClip clip && clip.name == clipName)
+            {
+                return clip;
+            }
+        }
+
+        return null;
+    }
+
+    private static void AssignEnemyAnimatorController(RuntimeAnimatorController controller)
+    {
+        GameObject enemy = GameObject.Find("Enemy");
+        if (enemy == null)
+        {
+            return;
+        }
+
+        Animator animator = enemy.GetComponentInChildren<Animator>();
+        if (animator != null)
+        {
+            animator.runtimeAnimatorController = controller;
+            EditorUtility.SetDirty(animator);
+        }
+    }
+
+    private static Vector3 GetSceneViewPosition(Vector3 fallback)
+    {
+        if (SceneView.lastActiveSceneView != null)
+        {
+            Vector3 pivot = SceneView.lastActiveSceneView.pivot;
+            return new Vector3(pivot.x, pivot.y, pivot.z);
+        }
+
+        return fallback;
     }
 }

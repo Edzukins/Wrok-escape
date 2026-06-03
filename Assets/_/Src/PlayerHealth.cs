@@ -5,6 +5,7 @@ using UnityEngine;
 public class PlayerHealth : MonoBehaviour
 {
     public static event Action<float> OnHealthChanged;
+    public static event Action OnDamaged;
 
     [SerializeField] private float maxHealth = 100f;
     [SerializeField] private float safeFallHeight = 3f;
@@ -57,8 +58,19 @@ public class PlayerHealth : MonoBehaviour
             return;
         }
 
-        health = Mathf.Max(0f, health - dangerousHeight * damagePerExtraMeter);
+        TakeDamage(dangerousHeight * damagePerExtraMeter);
+    }
+
+    public void TakeDamage(float damage)
+    {
+        if (damage <= 0f || health <= 0f)
+        {
+            return;
+        }
+
+        health = Mathf.Max(0f, health - damage);
         OnHealthChanged?.Invoke(health / maxHealth);
+        OnDamaged?.Invoke();
 
         if (health <= 0f)
         {

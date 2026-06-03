@@ -6,10 +6,13 @@ public class GameUI : MonoBehaviour
 {
     [SerializeField] private TextMeshProUGUI freedRobotsText;
     [SerializeField] private TextMeshProUGUI scoreText;
+    [SerializeField] private TextMeshProUGUI timerText;
     [SerializeField] private TextMeshProUGUI messageText;
     [SerializeField] private Slider healthSlider;
     [SerializeField] private Slider uploadProgressSlider;
     [SerializeField] private GameObject gameOverPanel;
+    [SerializeField] private TextMeshProUGUI gameOverTitleText;
+    [SerializeField] private TextMeshProUGUI gameOverScoreText;
     [SerializeField] private GameObject winPanel;
 
     private bool subscribedToGameManager;
@@ -35,6 +38,7 @@ public class GameUI : MonoBehaviour
         {
             HandleRobotCountChanged(GameManager.Instance.FreedRobotCount, GameManager.Instance.TotalRobotCount);
             HandleScoreChanged(GameManager.Instance.Score);
+            HandleTimerChanged(GameManager.Instance.TimeRemaining);
         }
     }
 
@@ -48,6 +52,7 @@ public class GameUI : MonoBehaviour
         subscribedToGameManager = true;
         GameManager.Instance.OnRobotCountChanged += HandleRobotCountChanged;
         GameManager.Instance.OnScoreChanged += HandleScoreChanged;
+        GameManager.Instance.OnTimerChanged += HandleTimerChanged;
         GameManager.Instance.OnExitUnlocked += HandleExitUnlocked;
         GameManager.Instance.OnGameOver += HandleGameOver;
     }
@@ -63,6 +68,7 @@ public class GameUI : MonoBehaviour
         {
             GameManager.Instance.OnRobotCountChanged -= HandleRobotCountChanged;
             GameManager.Instance.OnScoreChanged -= HandleScoreChanged;
+            GameManager.Instance.OnTimerChanged -= HandleTimerChanged;
             GameManager.Instance.OnExitUnlocked -= HandleExitUnlocked;
             GameManager.Instance.OnGameOver -= HandleGameOver;
         }
@@ -92,6 +98,19 @@ public class GameUI : MonoBehaviour
         {
             healthSlider.value = health01;
         }
+    }
+
+    private void HandleTimerChanged(float secondsRemaining)
+    {
+        if (timerText == null)
+        {
+            return;
+        }
+
+        int seconds = Mathf.CeilToInt(secondsRemaining);
+        int minutesPart = seconds / 60;
+        int secondsPart = seconds % 60;
+        timerText.text = $"{minutesPart:0}:{secondsPart:00}";
     }
 
     private void HandleTargetChanged(FreeableRobot target)
@@ -125,7 +144,22 @@ public class GameUI : MonoBehaviour
         SetUploadVisible(false);
         SetPanel(winPanel, playerWon);
         SetPanel(gameOverPanel, !playerWon);
-        HandleMessageChanged(playerWon ? "Escape successful." : "Caught by security.");
+        HandleMessageChanged(playerWon ? "Escape successful." : "Game over.");
+
+        if (gameOverTitleText != null)
+        {
+            gameOverTitleText.text = playerWon ? "ESCAPED" : "GAME OVER";
+        }
+
+        if (gameOverScoreText != null && GameManager.Instance != null)
+        {
+            int score = GameManager.Instance.LastGameOverScore;
+            int best = GameManager.Instance.LastGameOverBestScore;
+
+            gameOverScoreText.text = GameManager.Instance.LastGameOverWasNewBest
+                ? $"NEW BEST SCORE\n{score}"
+                : $"Score {score}\nBest {best}";
+        }
     }
 
     private void SetUploadVisible(bool visible)

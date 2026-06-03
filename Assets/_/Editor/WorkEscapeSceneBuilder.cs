@@ -1,6 +1,10 @@
+#if false
+// Disabled after the scene setup was finished.
+// Kept as a reference/template for earlier editor automation work.
 using TMPro;
 using UnityEditor;
 using UnityEditor.Animations;
+using UnityEditor.Events;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.EventSystems;
@@ -18,6 +22,8 @@ public static class WorkEscapeSceneBuilder
     private const string EnemyIdlePath = "Assets/_/Enemy/Mixamo/Standing Idle.fbx";
     private const string EnemyWalkPath = "Assets/_/Enemy/Mixamo/Standard Walk.fbx";
     private const string EnemyAttackPath = "Assets/_/Enemy/Mixamo/Boxing.fbx";
+    private const string MainMenuScenePath = "Assets/_/Scenes/MainMenu.unity";
+    private const string GameScenePath = "Assets/_/Scenes/Game.unity";
 
     [MenuItem("Work Escape/UI/Add Or Refresh Gameplay HUD")]
     public static void AddOrRefreshGameplayHud()
@@ -32,6 +38,35 @@ public static class WorkEscapeSceneBuilder
         EditorUtility.DisplayDialog(
             "Work Escape",
             "Gameplay HUD is on screen: rescued robots, score, and health bar.",
+            "OK");
+    }
+
+    [MenuItem("Work Escape/Menu/Create Or Refresh Main Menu Scene")]
+    public static void CreateOrRefreshMainMenuScene()
+    {
+        if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo())
+        {
+            return;
+        }
+
+        Scene menuScene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+        menuScene.name = "MainMenu";
+
+        Camera camera = new GameObject("Main Camera").AddComponent<Camera>();
+        camera.clearFlags = CameraClearFlags.SolidColor;
+        camera.backgroundColor = new Color(0.04f, 0.05f, 0.07f, 1f);
+        camera.transform.position = new Vector3(0f, 1.5f, -8f);
+
+        EnsureEventSystem();
+        CreateMainMenuCanvas();
+
+        EditorSceneManager.SaveScene(menuScene, MainMenuScenePath);
+        EnsureBuildScenes();
+        AssetDatabase.SaveAssets();
+
+        EditorUtility.DisplayDialog(
+            "Work Escape",
+            "MainMenu scene was created. Press Start in that scene to load the Game scene.",
             "OK");
     }
 
@@ -59,6 +94,25 @@ public static class WorkEscapeSceneBuilder
         EditorUtility.DisplayDialog(
             "Work Escape",
             "Interaction prompt is on screen. Approach a robot and hold E.",
+            "OK");
+    }
+
+    [MenuItem("Work Escape/Audio/Add Enemy Alert Music To Gameplay HUD")]
+    public static void AddEnemyAlertMusicToGameplayHud()
+    {
+        GameObject hud = GameObject.Find("GameplayHUD");
+        if (hud == null)
+        {
+            EditorUtility.DisplayDialog("Work Escape", "Could not find GameplayHUD in the scene.", "OK");
+            return;
+        }
+
+        EnsureEnemyAlertMusic(hud);
+        MarkSceneDirty();
+
+        EditorUtility.DisplayDialog(
+            "Work Escape",
+            "EnemyAlertMusic is on GameplayHUD. Assign your alert music AudioClip in the Inspector.",
             "OK");
     }
 
@@ -224,11 +278,21 @@ public static class WorkEscapeSceneBuilder
 
         TextMeshProUGUI robotsText = CreateText(canvasObject.transform, "RobotsText", "Robots rescued 0/0", new Vector2(24f, -24f), 30f);
         TextMeshProUGUI scoreText = CreateText(canvasObject.transform, "ScoreText", "Score 0", new Vector2(24f, -64f), 30f);
+        TextMeshProUGUI timerText = CreateText(canvasObject.transform, "TimerText", "5:00", new Vector2(-24f, -24f), 38f);
+        timerText.alignment = TextAlignmentOptions.Right;
+        RectTransform timerRect = timerText.GetComponent<RectTransform>();
+        timerRect.anchorMin = new Vector2(1f, 1f);
+        timerRect.anchorMax = new Vector2(1f, 1f);
+        timerRect.pivot = new Vector2(1f, 1f);
+        timerRect.sizeDelta = new Vector2(220f, 48f);
+
         CreateText(canvasObject.transform, "HealthLabel", "Health", new Vector2(24f, -112f), 24f);
 
         Slider healthSlider = CreateSlider(canvasObject.transform, "HealthSlider", new Vector2(130f, -112f), new Vector2(260f, 22f));
         BuildSliderVisuals(healthSlider, new Color(0.1f, 0.9f, 0.25f, 1f));
         healthSlider.value = 1f;
+
+        GameObject gameOverPanel = CreateGameOverPanel(canvasObject.transform, out TextMeshProUGUI gameOverTitleText, out TextMeshProUGUI gameOverScoreText);
 
         Image damageFlashImage = CreateDamageFlash(canvasObject.transform);
         DamageFlashUI damageFlashUI = canvasObject.AddComponent<DamageFlashUI>();
@@ -242,7 +306,7 @@ public static class WorkEscapeSceneBuilder
         alertRect.anchorMin = new Vector2(1f, 1f);
         alertRect.anchorMax = new Vector2(1f, 1f);
         alertRect.pivot = new Vector2(1f, 1f);
-        alertRect.anchoredPosition = new Vector2(-24f, -24f);
+        alertRect.anchoredPosition = new Vector2(-24f, -78f);
         alertRect.sizeDelta = new Vector2(320f, 52f);
 
         Image alertBackground = alertRoot.AddComponent<Image>();
@@ -264,11 +328,98 @@ public static class WorkEscapeSceneBuilder
         serializedAlert.ApplyModifiedProperties();
         alertRoot.SetActive(false);
 
+        EnsureEnemyAlertMusic(canvasObject);
+
         SerializedObject serializedUI = new(gameUI);
         serializedUI.FindProperty("freedRobotsText").objectReferenceValue = robotsText;
         serializedUI.FindProperty("scoreText").objectReferenceValue = scoreText;
+        serializedUI.FindProperty("timerText").objectReferenceValue = timerText;
         serializedUI.FindProperty("healthSlider").objectReferenceValue = healthSlider;
+        serializedUI.FindProperty("gameOverPanel").objectReferenceValue = gameOverPanel;
+        serializedUI.FindProperty("gameOverTitleText").objectReferenceValue = gameOverTitleText;
+        serializedUI.FindProperty("gameOverScoreText").objectReferenceValue = gameOverScoreText;
         serializedUI.ApplyModifiedProperties();
+
+        gameOverPanel.SetActive(false);
+    }
+
+    private static void CreateMainMenuCanvas()
+    {
+        GameObject canvasObject = new("MainMenuCanvas");
+        Canvas canvas = canvasObject.AddComponent<Canvas>();
+        canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+
+        CanvasScaler scaler = canvasObject.AddComponent<CanvasScaler>();
+        scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+        scaler.referenceResolution = new Vector2(1920f, 1080f);
+        canvasObject.AddComponent<GraphicRaycaster>();
+
+        Image background = canvasObject.AddComponent<Image>();
+        background.color = new Color(0.04f, 0.05f, 0.07f, 1f);
+        background.raycastTarget = false;
+
+        MainMenuUI menuUI = canvasObject.AddComponent<MainMenuUI>();
+
+        TextMeshProUGUI titleText = CreateCenteredText(canvasObject.transform, "TitleText", "WORK ESCAPE", new Vector2(0f, 260f), new Vector2(900f, 96f), 72f);
+        titleText.color = new Color(0.86f, 0.95f, 1f, 1f);
+
+        TextMeshProUGUI bestScoreText = CreateCenteredText(canvasObject.transform, "BestScoreText", "Best score: 0", new Vector2(0f, 150f), new Vector2(700f, 52f), 34f);
+
+        Button startButton = CreateMenuButton(canvasObject.transform, "StartButton", "START", new Vector2(0f, 40f));
+        Button clearButton = CreateMenuButton(canvasObject.transform, "ClearButton", "CLEAR BEST SCORE", new Vector2(0f, -50f));
+        Button quitButton = CreateMenuButton(canvasObject.transform, "QuitButton", "QUIT", new Vector2(0f, -140f));
+
+        UnityEventTools.AddPersistentListener(startButton.onClick, menuUI.StartGame);
+        UnityEventTools.AddPersistentListener(clearButton.onClick, menuUI.ClearBestScore);
+        UnityEventTools.AddPersistentListener(quitButton.onClick, menuUI.QuitGame);
+
+        SerializedObject serializedMenu = new(menuUI);
+        serializedMenu.FindProperty("bestScoreText").objectReferenceValue = bestScoreText;
+        serializedMenu.ApplyModifiedProperties();
+    }
+
+    private static GameObject CreateGameOverPanel(Transform parent, out TextMeshProUGUI titleText, out TextMeshProUGUI scoreText)
+    {
+        GameObject panel = new("GameOverPanel");
+        panel.transform.SetParent(parent, false);
+
+        Image background = panel.AddComponent<Image>();
+        background.color = new Color(0.75f, 0f, 0f, 0.82f);
+        StretchToParent(panel.GetComponent<RectTransform>());
+
+        titleText = CreateCenteredText(panel.transform, "GameOverTitleText", "GAME OVER", new Vector2(0f, 70f), new Vector2(900f, 90f), 72f);
+        scoreText = CreateCenteredText(panel.transform, "GameOverScoreText", "Score 0\nBest 0", new Vector2(0f, -50f), new Vector2(900f, 120f), 36f);
+        scoreText.lineSpacing = 18f;
+
+        return panel;
+    }
+
+    private static Button CreateMenuButton(Transform parent, string name, string label, Vector2 anchoredPosition)
+    {
+        GameObject buttonObject = new(name);
+        buttonObject.transform.SetParent(parent, false);
+
+        Image image = buttonObject.AddComponent<Image>();
+        image.color = new Color(0.12f, 0.2f, 0.24f, 1f);
+
+        Button button = buttonObject.AddComponent<Button>();
+        button.targetGraphic = image;
+        ColorBlock colors = button.colors;
+        colors.highlightedColor = new Color(0.18f, 0.32f, 0.38f, 1f);
+        colors.pressedColor = new Color(0.08f, 0.14f, 0.18f, 1f);
+        button.colors = colors;
+
+        RectTransform rect = buttonObject.GetComponent<RectTransform>();
+        rect.anchorMin = new Vector2(0.5f, 0.5f);
+        rect.anchorMax = new Vector2(0.5f, 0.5f);
+        rect.pivot = new Vector2(0.5f, 0.5f);
+        rect.anchoredPosition = anchoredPosition;
+        rect.sizeDelta = new Vector2(420f, 64f);
+
+        TextMeshProUGUI text = CreateCenteredText(buttonObject.transform, "Label", label, Vector2.zero, rect.sizeDelta, 28f);
+        text.raycastTarget = false;
+
+        return button;
     }
 
     private static void CreateInteractionPromptCanvas()
@@ -338,6 +489,27 @@ public static class WorkEscapeSceneBuilder
         rect.pivot = new Vector2(0f, 1f);
         rect.anchoredPosition = anchoredPosition;
         rect.sizeDelta = new Vector2(600f, 40f);
+
+        return textComponent;
+    }
+
+    private static TextMeshProUGUI CreateCenteredText(Transform parent, string name, string text, Vector2 anchoredPosition, Vector2 size, float fontSize)
+    {
+        GameObject textObject = new(name);
+        textObject.transform.SetParent(parent, false);
+
+        TextMeshProUGUI textComponent = textObject.AddComponent<TextMeshProUGUI>();
+        textComponent.text = text;
+        textComponent.fontSize = fontSize;
+        textComponent.color = Color.white;
+        textComponent.alignment = TextAlignmentOptions.Center;
+
+        RectTransform rect = textObject.GetComponent<RectTransform>();
+        rect.anchorMin = new Vector2(0.5f, 0.5f);
+        rect.anchorMax = new Vector2(0.5f, 0.5f);
+        rect.pivot = new Vector2(0.5f, 0.5f);
+        rect.anchoredPosition = anchoredPosition;
+        rect.sizeDelta = size;
 
         return textComponent;
     }
@@ -456,6 +628,24 @@ public static class WorkEscapeSceneBuilder
         gameManagerObject.AddComponent<GameManager>();
     }
 
+    private static void EnsureEnemyAlertMusic(GameObject target)
+    {
+        AudioSource alertAudioSource = target.GetComponent<AudioSource>();
+        if (alertAudioSource == null)
+        {
+            alertAudioSource = target.AddComponent<AudioSource>();
+        }
+
+        alertAudioSource.playOnAwake = false;
+        alertAudioSource.loop = true;
+        alertAudioSource.spatialBlend = 0f;
+
+        if (target.GetComponent<EnemyAlertMusic>() == null)
+        {
+            target.AddComponent<EnemyAlertMusic>();
+        }
+    }
+
     private static void DestroyIfExists(string objectName)
     {
         GameObject existingObject = GameObject.Find(objectName);
@@ -468,6 +658,17 @@ public static class WorkEscapeSceneBuilder
     private static void MarkSceneDirty()
     {
         EditorSceneManager.MarkSceneDirty(SceneManager.GetActiveScene());
+    }
+
+    private static void EnsureBuildScenes()
+    {
+        EditorBuildSettingsScene[] scenes =
+        {
+            new EditorBuildSettingsScene(MainMenuScenePath, true),
+            new EditorBuildSettingsScene(GameScenePath, true)
+        };
+
+        EditorBuildSettings.scenes = scenes;
     }
 
     private static AnimationClip LoadAnimationClip(string assetPath, string clipName)
@@ -511,3 +712,4 @@ public static class WorkEscapeSceneBuilder
         return fallback;
     }
 }
+#endif

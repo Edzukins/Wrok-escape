@@ -69,6 +69,11 @@ public class EnemyAI : MonoBehaviour
         wanderRoutine = StartCoroutine(WanderRoutine());
     }
 
+    private void OnDisable()
+    {
+        SetAlerted(false);
+    }
+
     private void Update()
     {
         if (GameManager.Instance != null && GameManager.Instance.IsGameOver)
